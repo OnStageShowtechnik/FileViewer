@@ -1,7 +1,7 @@
 {
   "name": "display-folder-pdf",
   "version": "1.0.0",
-  "description": "Simple web app to browse folders and display PDFs",
+  "description": "Simple web app to browse folders and display PDFs, images, videos, audio, and text files",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "express": "^4.18.2",
-    "dotenv": "^16.3.1"
+    "dotenv": "^16.3.1",
+    "marked": "^11.1.1"
   }
 }

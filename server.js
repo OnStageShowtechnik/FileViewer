@@ -2,6 +2,7 @@ const express = require('express');
 const path = require('path');
 const fs = require('fs').promises;
 const fsSync = require('fs');
+const { marked } = require('marked');
 require('dotenv').config();
 
 const app = express();
@@ -47,6 +48,86 @@ function setupFileWatcher() {
   } catch (error) {
     console.error('Failed to setup file watcher:', error);
   }
+}
+
+// Helper function to determine file type
+function getFileType(filename) {
+  const ext = path.extname(filename).toLowerCase();
+
+  // Image formats
+  if (['.jpg', '.jpeg', '.png', '.gif', '.svg', '.webp', '.avif', '.bmp'].includes(ext)) {
+    return 'image';
+  }
+
+  // Video formats
+  if (['.mp4', '.webm', '.ogg', '.mov', '.avi', '.mkv'].includes(ext)) {
+    return 'video';
+  }
+
+  // Audio formats
+  if (['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac'].includes(ext)) {
+    return 'audio';
+  }
+
+  // PDF
+  if (ext === '.pdf') {
+    return 'pdf';
+  }
+
+  // Text formats
+  if (['.txt', '.log', '.csv', '.json', '.xml', '.yaml', '.yml'].includes(ext)) {
+    return 'text';
+  }
+
+  // Markdown
+  if (['.md', '.markdown'].includes(ext)) {
+    return 'markdown';
+  }
+
+  // Code files
+  if (['.js', '.ts', '.jsx', '.tsx', '.py', '.java', '.c', '.cpp', '.h', '.cs', '.php', '.rb', '.go', '.rs', '.swift', '.kt', '.sh', '.html', '.css', '.scss', '.sql'].includes(ext)) {
+    return 'code';
+  }
+
+  return 'unknown';
+}
+
+// Helper function to get MIME type
+function getMimeType(filename) {
+  const ext = path.extname(filename).toLowerCase();
+  const mimeTypes = {
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+    '.gif': 'image/gif',
+    '.svg': 'image/svg+xml',
+    '.webp': 'image/webp',
+    '.avif': 'image/avif',
+    '.bmp': 'image/bmp',
+    '.mp4': 'video/mp4',
+    '.webm': 'video/webm',
+    '.ogg': 'video/ogg',
+    '.mov': 'video/quicktime',
+    '.avi': 'video/x-msvideo',
+    '.mkv': 'video/x-matroska',
+    '.mp3': 'audio/mpeg',
+    '.wav': 'audio/wav',
+    '.m4a': 'audio/mp4',
+    '.aac': 'audio/aac',
+    '.flac': 'audio/flac',
+    '.pdf': 'application/pdf',
+    '.txt': 'text/plain',
+    '.log': 'text/plain',
+    '.csv': 'text/csv',
+    '.json': 'application/json',
+    '.xml': 'application/xml',
+    '.html': 'text/html',
+    '.css': 'text/css',
+    '.js': 'text/javascript',
+    '.md': 'text/markdown'
+  };
+
+  return mimeTypes[ext] || 'application/octet-stream';
 }
 
 // Serve static files from public folder
@@ -98,11 +179,13 @@ app.get('/api/browse', async (req, res) => {
     const contents = await Promise.all(items.map(async (item) => {
       const itemPath = path.join(resolvedPath, item.name);
       const itemStats = await fs.stat(itemPath);
+      const fileType = item.isDirectory() ? 'directory' : getFileType(item.name);
 
       return {
         name: item.name,
         isDirectory: item.isDirectory(),
-        isPdf: !item.isDirectory() && item.name.toLowerCase().endsWith('.pdf'),
+        fileType: fileType,
+        isPdf: fileType === 'pdf',
         size: itemStats.size,
         modified: itemStats.mtime
       };
@@ -146,9 +229,12 @@ app.get('/api/file/*', async (req, res) => {
       return res.status(400).json({ error: 'Cannot serve directory' });
     }
 
-    // Set appropriate headers for PDF
+    // Set appropriate content type
+    const mimeType = getMimeType(relativePath);
+    res.setHeader('Content-Type', mimeType);
+
+    // Set disposition for certain file types
     if (relativePath.toLowerCase().endsWith('.pdf')) {
-      res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `inline; filename="${path.basename(relativePath)}"`);
     }
 
@@ -156,6 +242,35 @@ app.get('/api/file/*', async (req, res) => {
 
   } catch (error) {
     console.error('File error:', error);
+    res.status(404).json({ error: 'File not found' });
+  }
+});
+
+// Render Markdown files as HTML
+app.get('/api/markdown/*', async (req, res) => {
+  try {
+    const relativePath = req.params[0];
+    const fullPath = path.join(contentPath, relativePath);
+
+    // Security check
+    const resolvedPath = path.resolve(fullPath);
+    const resolvedContentPath = path.resolve(contentPath);
+
+    if (!resolvedPath.startsWith(resolvedContentPath)) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
+
+    // Read markdown file
+    const markdownContent = await fs.readFile(resolvedPath, 'utf-8');
+
+    // Convert to HTML
+    const htmlContent = marked(markdownContent);
+
+    // Send as JSON so frontend can display it
+    res.json({ html: htmlContent, filename: path.basename(relativePath) });
+
+  } catch (error) {
+    console.error('Markdown error:', error);
     res.status(404).json({ error: 'File not found' });
   }
 });

@@ -1,12 +1,12 @@
 // DOM Elements
 const fileList = document.getElementById('fileList');
 const breadcrumb = document.getElementById('breadcrumb');
-const pdfViewer = document.getElementById('pdfViewer');
-const pdfFrame = document.getElementById('pdfFrame');
-const pdfTitle = document.getElementById('pdfTitle');
-const closePdf = document.getElementById('closePdf');
+const mediaViewer = document.getElementById('mediaViewer');
+const mediaContent = document.getElementById('mediaContent');
+const mediaTitle = document.getElementById('mediaTitle');
+const closeMedia = document.getElementById('closeMedia');
 const backBtn = document.getElementById('backBtn');
-const pdfBackBtn = document.getElementById('pdfBackBtn');
+const mediaBackBtn = document.getElementById('mediaBackBtn');
 const logoLink = document.getElementById('logoLink');
 
 // Current path state
@@ -23,6 +23,40 @@ const icons = {
     <polyline points="14 2 14 8 20 8"/>
     <line x1="16" y1="13" x2="8" y2="13"/>
     <line x1="16" y1="17" x2="8" y2="17"/>
+  </svg>`,
+  image: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+    <circle cx="8.5" cy="8.5" r="1.5"/>
+    <polyline points="21 15 16 10 5 21"/>
+  </svg>`,
+  video: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+    <polygon points="23 7 16 12 23 17 23 7"/>
+    <rect x="2" y="5" width="14" height="14" rx="2" ry="2"/>
+  </svg>`,
+  audio: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+    <path d="M9 18V5l12-2v13"/>
+    <circle cx="6" cy="18" r="3"/>
+    <circle cx="18" cy="16" r="3"/>
+  </svg>`,
+  text: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+    <polyline points="14 2 14 8 20 8"/>
+    <line x1="16" y1="13" x2="8" y2="13"/>
+    <line x1="16" y1="17" x2="8" y2="17"/>
+    <line x1="10" y1="9" x2="8" y2="9"/>
+  </svg>`,
+  markdown: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+    <polyline points="14 2 14 8 20 8"/>
+    <path d="M10 13l2 2 2-2M10 17l2-2 2 2"/>
+  </svg>`,
+  code: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+    <polyline points="16 18 22 12 16 6"/>
+    <polyline points="8 6 2 12 8 18"/>
+  </svg>`,
+  file: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+    <polyline points="14 2 14 8 20 8"/>
   </svg>`,
   empty: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
     <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
@@ -94,14 +128,19 @@ function renderFiles(items) {
   }
 
   fileList.innerHTML = items.map(item => {
-    const iconType = item.isDirectory ? 'folder' : 'pdf';
-    const iconClass = item.isDirectory ? 'folder' : 'pdf';
+    const fileType = item.fileType || 'file';
+    const iconType = item.isDirectory ? 'folder' : (icons[fileType] ? fileType : 'file');
+    const iconClass = item.isDirectory ? 'folder' : fileType;
     const meta = item.isDirectory
       ? 'Ordner'
       : `${formatSize(item.size)} · ${formatDate(item.modified)}`;
 
+    // Check if file can be opened
+    const canOpen = item.isDirectory || ['pdf', 'image', 'video', 'audio', 'text', 'markdown', 'code'].includes(fileType);
+    const itemClass = canOpen ? 'file-item' : 'file-item disabled';
+
     return `
-      <div class="file-item" data-path="${currentPath ? currentPath + '/' : ''}${item.name}" data-is-dir="${item.isDirectory}" data-is-pdf="${item.isPdf}">
+      <div class="${itemClass}" data-path="${currentPath ? currentPath + '/' : ''}${item.name}" data-is-dir="${item.isDirectory}" data-file-type="${fileType}">
         <div class="file-icon ${iconClass}">
           ${icons[iconType]}
         </div>
@@ -114,16 +153,16 @@ function renderFiles(items) {
   }).join('');
 
   // Add click handlers
-  fileList.querySelectorAll('.file-item').forEach(item => {
+  fileList.querySelectorAll('.file-item:not(.disabled)').forEach(item => {
     item.addEventListener('click', () => {
       const path = item.dataset.path;
       const isDir = item.dataset.isDir === 'true';
-      const isPdf = item.dataset.isPdf === 'true';
+      const fileType = item.dataset.fileType;
 
       if (isDir) {
         navigateTo(path);
-      } else if (isPdf) {
-        openPdf(path);
+      } else {
+        openFile(path, fileType);
       }
     });
   });
@@ -174,19 +213,83 @@ function goBack() {
   navigateTo(parentPath);
 }
 
-// Open PDF viewer
-function openPdf(path) {
+// Open file viewer based on file type
+async function openFile(path, fileType) {
   const filename = path.split('/').pop();
-  pdfTitle.textContent = filename;
-  pdfFrame.src = `/api/file/${encodeURIComponent(path)}`;
-  pdfViewer.classList.add('active');
+  mediaTitle.textContent = filename;
+  mediaViewer.classList.add('active');
   document.body.style.overflow = 'hidden';
+
+  // Clear previous content
+  mediaContent.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+
+  try {
+    switch (fileType) {
+      case 'pdf':
+        mediaContent.innerHTML = `<iframe class="media-frame" src="/api/file/${encodeURIComponent(path)}"></iframe>`;
+        break;
+
+      case 'image':
+        mediaContent.innerHTML = `<div class="image-container"><img src="/api/file/${encodeURIComponent(path)}" alt="${filename}"></div>`;
+        break;
+
+      case 'video':
+        mediaContent.innerHTML = `
+          <div class="video-container">
+            <video controls autoplay>
+              <source src="/api/file/${encodeURIComponent(path)}">
+              Ihr Browser unterstützt dieses Videoformat nicht.
+            </video>
+          </div>
+        `;
+        break;
+
+      case 'audio':
+        mediaContent.innerHTML = `
+          <div class="audio-container">
+            <audio controls autoplay>
+              <source src="/api/file/${encodeURIComponent(path)}">
+              Ihr Browser unterstützt dieses Audioformat nicht.
+            </audio>
+            <div class="audio-info">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M9 18V5l12-2v13"/>
+                <circle cx="6" cy="18" r="3"/>
+                <circle cx="18" cy="16" r="3"/>
+              </svg>
+              <p>${filename}</p>
+            </div>
+          </div>
+        `;
+        break;
+
+      case 'markdown':
+        const mdResponse = await fetch(`/api/markdown/${encodeURIComponent(path)}`);
+        const mdData = await mdResponse.json();
+        mediaContent.innerHTML = `<div class="markdown-container"><div class="markdown-content">${mdData.html}</div></div>`;
+        break;
+
+      case 'text':
+      case 'code':
+        const textResponse = await fetch(`/api/file/${encodeURIComponent(path)}`);
+        const textContent = await textResponse.text();
+        const escapedText = textContent.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        mediaContent.innerHTML = `<div class="text-container"><pre><code>${escapedText}</code></pre></div>`;
+        break;
+
+      default:
+        mediaContent.innerHTML = `<div class="error-container"><p>Dieser Dateityp kann nicht angezeigt werden.</p></div>`;
+    }
+  } catch (error) {
+    console.error('Error opening file:', error);
+    mediaContent.innerHTML = `<div class="error-container"><p>Fehler beim Laden der Datei.</p></div>`;
+  }
 }
 
-// Close PDF viewer
-function closePdfViewer() {
-  pdfViewer.classList.remove('active');
-  pdfFrame.src = '';
+// Close media viewer
+function closeMediaViewer() {
+  mediaViewer.classList.remove('active');
+  mediaContent.innerHTML = '';
   document.body.style.overflow = '';
 }
 
@@ -212,8 +315,8 @@ function setupAutoRefresh() {
 }
 
 // Event listeners
-closePdf.addEventListener('click', closePdfViewer);
-pdfBackBtn.addEventListener('click', closePdfViewer);
+closeMedia.addEventListener('click', closeMediaViewer);
+mediaBackBtn.addEventListener('click', closeMediaViewer);
 backBtn.addEventListener('click', goBack);
 
 // Logo click - go to root
@@ -222,10 +325,10 @@ logoLink.addEventListener('click', (e) => {
   navigateTo('');
 });
 
-// Close PDF on escape key
+// Close media viewer on escape key
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && pdfViewer.classList.contains('active')) {
-    closePdfViewer();
+  if (e.key === 'Escape' && mediaViewer.classList.contains('active')) {
+    closeMediaViewer();
   }
 });
 
